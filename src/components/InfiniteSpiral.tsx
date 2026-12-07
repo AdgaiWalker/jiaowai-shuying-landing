@@ -75,6 +75,7 @@ const InfiniteSpiral = ({
   const draggingRef = useRef(false);
   const lastPointerYRef = useRef(0);
   const dragMovedRef = useRef(false);
+  const wakeRef = useRef<(() => void) | null>(null);
 
   const normalizedItems = useMemo<NormalizedItem[]>(
     () =>
@@ -95,48 +96,11 @@ const InfiniteSpiral = ({
     let bounds = root.getBoundingClientRect();
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const scrollEnabled = animationMode === 'scroll' || animationMode === 'all';
+    const autoEnabled = animationMode === 'auto' || animationMode === 'all';
     const scrollSpeedMultiplier = Math.max(speed, 0) / 0.55;
     let lastScrollY = window.scrollY;
 
-    const resizeObserver = new ResizeObserver(() => {
-      bounds = root.getBoundingClientRect();
-    });
-    resizeObserver.observe(root);
-    const intersectionObserver = new IntersectionObserver(([entry]) => {
-      visibleRef.current = entry.isIntersecting;
-    });
-    intersectionObserver.observe(root);
-
-    const handleScroll = () => {
-      const nextScrollY = window.scrollY;
-      const scrollDelta = nextScrollY - lastScrollY;
-      lastScrollY = nextScrollY;
-      if (!scrollEnabled || !visibleRef.current || scrollDelta === 0) return;
-      targetProgressRef.current += clamp(
-        (scrollDelta * scrollSpeedMultiplier) / Math.max(verticalSpacing * 2, 1),
-        -1.5,
-        1.5
-      );
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-
-    const render = (time: number) => {
-      const delta = Math.min((time - previousTime) / 1000, 0.05);
-      previousTime = time;
-      const autoEnabled = animationMode === 'auto' || animationMode === 'all';
-      const motionPaused = draggingRef.current || (pauseOnHover && hoveredRef.current);
-      const directionMultiplier = direction === 'down' ? -1 : 1;
-      const desiredAutoSpeed =
-        autoEnabled && visibleRef.current && !reducedMotion.matches && !motionPaused
-          ? speed * directionMultiplier
-          : 0;
-      const speedBlend = 1 - Math.exp(-delta * 7);
-      autoSpeedRef.current += (desiredAutoSpeed - autoSpeedRef.current) * speedBlend;
-      targetProgressRef.current += autoSpeedRef.current * delta;
-
-      const followBlend = 1 - Math.exp(-delta * (draggingRef.current ? 22 : 11));
-      progressRef.current += (targetProgressRef.current - progressRef.current) * followBlend;
-
+    const applyLayout = () => {
       const count = normalizedItems.length;
       const half = count / 2;
       const width = Math.max(bounds.width, 1);
@@ -145,6 +109,7 @@ const InfiniteSpiral = ({
       const responsiveRadius = Math.min(radius, Math.max(72, width * 0.36)) * fit;
       const fadeStart = clamp(1 - edgeFade, 0, 0.98);
       const turnSize = Math.max(cardsPerTurn, 1);
+      const effectiveBlur = reducedMotion.matches ? 0 : edgeBlur;
 
       cardRefs.current.forEach((card, index) => {
         if (!card) return;
@@ -160,22 +125,132 @@ const InfiniteSpiral = ({
         const depthScale = clamp(perspective / Math.max(perspective - z, 1), 0.72, 1.45);
         const visualScale = scale * depthScale;
         const depth = (z / Math.max(responsiveRadius, 1) + 1) / 2;
-        const blur = edgeBlur * smoothstep(0.35, 1, edge);
+        const blur = effectiveBlur * smoothstep(0.35, 1, edge);
         card.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${offset * verticalSpacing * fit}px, 0) rotateZ(${cardTilt}deg) scale(${visualScale})`;
         card.style.opacity = opacity.toFixed(3);
         card.style.filter = blur > 0.01 ? `blur(${blur.toFixed(2)}px)` : 'none';
         card.style.zIndex = String(Math.round(depth * 100000) + index);
         card.style.pointerEvents = opacity > 0.25 ? 'auto' : 'none';
       });
-      frameId = requestAnimationFrame(render);
     };
 
-    frameId = requestAnimationFrame(render);
+    const stopLoop = () => {
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
+    };
+
+    const render = (time: number) => {
+      frameId = 0;
+      const delta = Math.min((time - previousTime) / 1000, 0.05);
+      previousTime = time;
+      const motionPaused = draggingRef.current || (pauseOnHover && hoveredRef.current);
+      const directionMultiplier = direction === 'down' ? -1 : 1;
+      const desiredAutoSpeed =
+        autoEnabled && visibleRef.current && !reducedMotion.matches && !motionPaused
+          ? speed * directionMultiplier
+          : 0;
+      const speedBlend = 1 - Math.exp(-delta * 7);
+      autoSpeedRef.current += (desiredAutoSpeed - autoSpeedRef.current) * speedBlend;
+      targetProgressRef.current += autoSpeedRef.current * delta;
+
+      if (reducedMotion.matches) {
+        autoSpeedRef.current = 0;
+        progressRef.current = targetProgressRef.current;
+      } else {
+        const followBlend = 1 - Math.exp(-delta * (draggingRef.current ? 22 : 11));
+        progressRef.current += (targetProgressRef.current - progressRef.current) * followBlend;
+      }
+
+      applyLayout();
+
+      const stillMoving =
+        draggingRef.current ||
+        (!reducedMotion.matches &&
+          visibleRef.current &&
+          !document.hidden &&
+          (Math.abs(desiredAutoSpeed) > 0.0005 ||
+            Math.abs(autoSpeedRef.current) > 0.0005 ||
+            Math.abs(targetProgressRef.current - progressRef.current) > 0.0005));
+
+      if (stillMoving) {
+        frameId = requestAnimationFrame(render);
+      }
+    };
+
+    const scheduleFrame = () => {
+      if (frameId || document.hidden) return;
+      previousTime = performance.now();
+      frameId = requestAnimationFrame(render);
+    };
+    wakeRef.current = scheduleFrame;
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            bounds = root.getBoundingClientRect();
+            applyLayout();
+          })
+        : null;
+    resizeObserver?.observe(root);
+
+    const onWindowResize = () => {
+      bounds = root.getBoundingClientRect();
+      applyLayout();
+    };
+    window.addEventListener('resize', onWindowResize, { passive: true });
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => {
+            visibleRef.current = entry.isIntersecting;
+            if (entry.isIntersecting && !reducedMotion.matches) {
+              scheduleFrame();
+            } else if (!entry.isIntersecting) {
+              stopLoop();
+            }
+          })
+        : null;
+    intersectionObserver?.observe(root);
+
+    const handleScroll = () => {
+      const nextScrollY = window.scrollY;
+      const scrollDelta = nextScrollY - lastScrollY;
+      lastScrollY = nextScrollY;
+      if (!scrollEnabled || !visibleRef.current || scrollDelta === 0 || reducedMotion.matches) return;
+      targetProgressRef.current += clamp(
+        (scrollDelta * scrollSpeedMultiplier) / Math.max(verticalSpacing * 2, 1),
+        -1.5,
+        1.5
+      );
+      scheduleFrame();
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else if (visibleRef.current && !reducedMotion.matches) {
+        scheduleFrame();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // 首次立即排版，并在允许动效时启动循环
+    applyLayout();
+    if (!reducedMotion.matches) {
+      scheduleFrame();
+    }
+
     return () => {
-      cancelAnimationFrame(frameId);
-      resizeObserver.disconnect();
-      intersectionObserver.disconnect();
+      wakeRef.current = null;
+      stopLoop();
+      resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      window.removeEventListener('resize', onWindowResize);
       window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
     normalizedItems,
@@ -211,10 +286,15 @@ const InfiniteSpiral = ({
   const stopDragging = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 部分移动端 WebView 指针已释放时静默忽略
     }
     event.currentTarget.style.cursor = dragEnabled ? 'grab' : 'default';
+    wakeRef.current?.();
   };
 
   const setCardRef = (index: number) => (node: HTMLAnchorElement | HTMLDivElement | HTMLButtonElement | null) => {
@@ -251,8 +331,13 @@ const InfiniteSpiral = ({
         dragMovedRef.current = false;
         lastPointerYRef.current = event.clientY;
         targetProgressRef.current = progressRef.current;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // 兼容不支持 pointer capture 的旧版 WebView
+        }
         event.currentTarget.style.cursor = 'grabbing';
+        wakeRef.current?.();
       }}
       onPointerMove={event => {
         if (!draggingRef.current) return;
@@ -260,6 +345,7 @@ const InfiniteSpiral = ({
         lastPointerYRef.current = event.clientY;
         if (Math.abs(pointerDelta) > 0.5) dragMovedRef.current = true;
         targetProgressRef.current -= pointerDelta / Math.max(verticalSpacing, 1);
+        wakeRef.current?.();
       }}
       onPointerUp={stopDragging}
       onPointerCancel={stopDragging}
@@ -311,7 +397,7 @@ const InfiniteSpiral = ({
               type="button"
               key={item.id ?? `${item.src}-${index}`}
               ref={setCardRef(index) as (node: HTMLButtonElement | null) => void}
-              className={`${itemClassName} group cursor-zoom-in text-left transition-transform active:scale-[0.98] focus:outline-none`}
+              className={`${itemClassName} group cursor-zoom-in text-left transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink`}
               style={cardStyle}
               onClick={() => {
                 if (!dragMovedRef.current) {

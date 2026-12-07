@@ -8,6 +8,23 @@ const BLINK_IN = 150; // 快门落下（黑场合上）
 const BLINK_HOLD = 140; // 黑场中的换帧
 const MUSIC_KEY = "jiaowai-music";
 
+function readMusicPref(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(MUSIC_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function writeMusicPref(on: boolean): void {
+  try {
+    window.localStorage.setItem(MUSIC_KEY, on ? "on" : "off");
+  } catch {
+    // 隐私模式或受限 WebView 禁用存储时静默回退
+  }
+}
+
 /**
  * 首屏「一卷正在拍摄的胶片」：
  * 每帧停留 6 秒，切换时黑场一瞬（快门转场，无声；声音换成可选的背景音乐），
@@ -19,10 +36,7 @@ export function HeroCarousel() {
   const [active, setActive] = useState(0);
   const [blink, setBlink] = useState(false);
   // 默认开启背景音乐（除非用户此前明确关闭过）
-  const [musicOn, setMusicOn] = useState(() => {
-    if (typeof window === "undefined") return true;
-    return localStorage.getItem(MUSIC_KEY) !== "off";
-  });
+  const [musicOn, setMusicOn] = useState(readMusicPref);
   const activeRef = useRef(0);
   const busy = useRef(false);
   const timers = useRef<number[]>([]);
@@ -82,12 +96,15 @@ export function HeroCarousel() {
     const onWeixinReady = () => {
       tryPlay();
     };
-    // @ts-expect-error WeixinJSBridge injected by WeChat
-    if (typeof window.WeixinJSBridge !== "undefined") {
-      // @ts-expect-error WeixinJSBridge injected by WeChat
-      window.WeixinJSBridge.invoke("getNetworkType", {}, tryPlay);
-    } else {
-      document.addEventListener("WeixinJSBridgeReady", onWeixinReady, { once: true });
+    try {
+      const wxBridge = (window as unknown as { WeixinJSBridge?: { invoke?: (api: string, opts: object, cb: () => void) => void } }).WeixinJSBridge;
+      if (wxBridge && typeof wxBridge.invoke === "function") {
+        wxBridge.invoke("getNetworkType", {}, tryPlay);
+      } else {
+        document.addEventListener("WeixinJSBridgeReady", onWeixinReady, { once: true });
+      }
+    } catch {
+      // 非标准 WebView 桥接异常时退回手势解锁
     }
 
     // 3. 任意首个用户手势（触摸、划屏、点击、按键）触发解锁起播
@@ -110,7 +127,7 @@ export function HeroCarousel() {
     const el = musicRef.current;
     setMusicOn((v) => {
       const next = !v;
-      localStorage.setItem(MUSIC_KEY, next ? "on" : "off");
+      writeMusicPref(next);
       if (el) {
         if (next) {
           el.volume = 0.35;
@@ -131,14 +148,14 @@ export function HeroCarousel() {
         // 手机端使用 9:16 专裁竖版（hero-Nm.jpg），桌面用横版，避免竖屏严重裁切
         const mobileSrc = src.replace(/\.jpg$/, "m.jpg");
         return (
-          <picture key={`${src}-${i === active ? "on" : "off"}`}>
+          <picture key={reduce ? src : `${src}-${i === active ? "on" : "off"}`}>
             <source media="(max-width: 767px)" srcSet={mobileSrc} />
             <img
               src={src}
               alt={i === 0 ? "社团作品：黑龙江上空的银河" : ""}
               loading={i === 0 ? "eager" : "lazy"}
               fetchPriority={i === 0 ? "high" : undefined}
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 motion-reduce:transition-none ${
                 i === active ? "opacity-100" : "opacity-0"
               } ${i === active && !reduce ? "hero-zoom" : ""}`}
             />
@@ -149,7 +166,7 @@ export function HeroCarousel() {
       {/* 快门黑场 */}
       <div
         aria-hidden
-        className={`absolute inset-0 bg-ink transition-opacity ease-out ${
+        className={`absolute inset-0 bg-ink transition-opacity ease-out motion-reduce:transition-none ${
           blink ? "opacity-100 duration-[150ms]" : "opacity-0 duration-300"
         }`}
       />
@@ -174,7 +191,7 @@ export function HeroCarousel() {
           aria-label={heroMusic ? (musicOn ? "关闭背景音乐" : "开启背景音乐") : "背景音乐待接入"}
           aria-pressed={musicOn}
           aria-disabled={!heroMusic}
-          title={heroMusic ? undefined : "背景音乐待接入：放入 public/audio/bgm.mp3 并在 site.ts 填入路径"}
+          title={heroMusic ? undefined : "背景音乐待接入：放入 public/audio/ 并在 src/content/hero.json 填入 heroMusic 路径"}
           className={`ml-1 flex size-8 items-center justify-center border border-paper/40 text-paper/80 backdrop-blur transition-transform duration-100 active:scale-90 ${
             heroMusic ? "" : "opacity-40"
           }`}
@@ -188,7 +205,7 @@ export function HeroCarousel() {
       </div>
 
       {heroMusic ? (
-        <audio ref={musicRef} src={heroMusic} loop preload="auto" hidden />
+        <audio ref={musicRef} src={heroMusic} loop preload={musicOn ? "auto" : "none"} hidden />
       ) : null}
     </div>
   );

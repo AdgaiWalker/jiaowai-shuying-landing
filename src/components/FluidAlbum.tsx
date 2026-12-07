@@ -25,6 +25,7 @@ export function FluidAlbum({ items, onSelect }: Props) {
   const reduce = useReducedMotion() ?? false;
   const containerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [maxScroll, setMaxScroll] = useState(0);
@@ -58,6 +59,10 @@ export function FluidAlbum({ items, onSelect }: Props) {
   const scrollTo = (index: number) => {
     const cardWidth = 320;
     const target = Math.max(maxScroll, Math.min(0, -index * cardWidth));
+    if (reduce) {
+      x.set(target);
+      return;
+    }
     animate(x, target, {
       type: "spring",
       stiffness: 300,
@@ -109,12 +114,20 @@ export function FluidAlbum({ items, onSelect }: Props) {
       </div>
 
       {/* 1:1 跟手流体相册卡片轨道 */}
-      <div className="overflow-hidden py-4 cursor-grab active:cursor-grabbing">
+      <div className={`overflow-hidden py-4 ${reduce ? "" : "cursor-grab active:cursor-grabbing"}`}>
         <motion.div
           ref={trackRef}
           drag={reduce ? false : "x"}
           dragConstraints={{ left: maxScroll, right: 0 }}
           dragElastic={0.65}
+          onDragStart={() => {
+            draggingRef.current = true;
+          }}
+          onDragEnd={() => {
+            window.setTimeout(() => {
+              draggingRef.current = false;
+            }, 0);
+          }}
           style={{ x }}
           className="flex gap-4 md:gap-6 pl-1 pr-8 w-max"
         >
@@ -124,7 +137,10 @@ export function FluidAlbum({ items, onSelect }: Props) {
               item={item}
               index={idx}
               active={idx === activeIdx}
-              onOpen={() => onSelect(idx)}
+              reduce={reduce}
+              onOpen={() => {
+                if (!draggingRef.current) onSelect(idx);
+              }}
             />
           ))}
         </motion.div>
@@ -132,7 +148,11 @@ export function FluidAlbum({ items, onSelect }: Props) {
 
       {/* 底部交互指引 */}
       <div className="mt-2 flex items-center justify-between px-1 text-xs text-faint">
-        <span>轻触任意成片进入 Apple 全屏画廊（支持下拉退出与动量投射）</span>
+        <span>
+          {reduce
+            ? "点击任意成片查看大图，或使用右上角箭头切换"
+            : "轻触任意成片进入全屏画廊（支持下拉退出与动量投射）"}
+        </span>
         <span className="font-serif italic text-paper/70">Bokeh & Light</span>
       </div>
     </div>
@@ -143,43 +163,50 @@ function FluidPhotoCard({
   item,
   index,
   active,
+  reduce,
   onOpen,
 }: {
   item: PhotoSpec;
   index: number;
   active: boolean;
+  reduce: boolean;
   onOpen: () => void;
 }) {
   return (
-    <motion.div
+    <motion.button
+      type="button"
       onClick={onOpen}
-      whileHover={{ y: -4 }}
-      whileTap={{ scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 350, damping: 28 }}
-      className={`group relative flex flex-col overflow-hidden border border-white/10 bg-ink-soft/70 transition-all duration-300 w-[260px] md:w-[320px] aspect-[3/4] ${
+      aria-label={`查看大图：${item.caption ?? item.title}`}
+      whileHover={reduce ? undefined : { y: -4 }}
+      whileTap={reduce ? undefined : { scale: 0.98 }}
+      transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 350, damping: 28 }}
+      className={`group relative flex flex-col overflow-hidden border border-white/10 bg-ink-soft/70 text-left transition-all duration-300 motion-reduce:transition-none w-[260px] md:w-[320px] aspect-[3/4] ${
         active
           ? "ring-1 ring-white/30 shadow-[0_12px_36px_rgba(0,0,0,0.5)]"
           : "opacity-85 hover:opacity-100"
       }`}
     >
       {/* 照片画芯 */}
-      <div className="relative flex-1 overflow-hidden bg-ink">
+      <div className="relative flex-1 overflow-hidden bg-ink w-full">
         <img
           src={item.src ?? undefined}
           alt={item.caption ?? item.title}
           draggable={false}
           loading="lazy"
-          className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+          className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
         />
 
         {/* 顶部反光角标 */}
         <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 apple-glass apple-hairline px-2 py-0.5 text-[10px] text-paper">
-          <span className="size-1.5 rounded-full bg-accent animate-pulse" />
+          <span className="size-1.5 rounded-full bg-accent animate-pulse motion-reduce:animate-none" />
           <span>FRAME #{String(index + 1).padStart(2, "0")}</span>
         </div>
 
         {/* 悬浮快捷放大按钮 */}
-        <div className="absolute top-2.5 right-2.5 apple-glass apple-hairline flex size-7 items-center justify-center text-paper opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+        <div
+          aria-hidden="true"
+          className="absolute top-2.5 right-2.5 apple-glass apple-hairline flex size-7 items-center justify-center text-paper opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+        >
           <ArrowsOutSimple size={14} weight="regular" />
         </div>
 
@@ -188,19 +215,19 @@ function FluidPhotoCard({
       </div>
 
       {/* 底部元数据卡签 */}
-      <div className="apple-glass apple-hairline-t p-3.5">
-        <div className="flex items-center justify-between">
-          <h3 className="font-serif text-sm font-medium tracking-[-0.015em] text-paper">
+      <div className="apple-glass apple-hairline-t w-full p-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="block truncate font-serif text-sm font-medium tracking-[-0.015em] text-paper">
             {item.caption ?? item.title}
-          </h3>
-          <span className="text-[10px] text-muted tracking-wider uppercase">
+          </span>
+          <span className="shrink-0 text-[10px] text-muted tracking-wider uppercase">
             {item.ratio ?? "3:2"}
           </span>
         </div>
         {item.hint ? (
-          <p className="mt-1 line-clamp-1 text-xs text-muted/80">{item.hint}</p>
+          <span className="mt-1 block line-clamp-1 text-xs text-muted/80">{item.hint}</span>
         ) : null}
       </div>
-    </motion.div>
+    </motion.button>
   );
 }

@@ -33,13 +33,14 @@ export const OpticalBokehField: React.FC = () => {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
 
-    let animId: number;
+    let animId = 0;
     let width = 0;
     let height = 0;
     let dpr = 1;
 
-    // 检查用户系统是否设置了减弱动画
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // 检查并监听用户系统「减弱动态」设置（兼容旧版 Safari / 微信 WebView）
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let prefersReducedMotion = motionQuery.matches;
 
     // 状态量：滚动速度与阻尼
     let lastScrollY = window.scrollY;
@@ -148,26 +149,9 @@ export const OpticalBokehField: React.FC = () => {
       }
     };
 
-    const handleResize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      // 限制 DPR 最高为 1.5，避免高刷 Retina 屏算力过载发热
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-
-      initOrbs(width, height);
-      initParticles(width, height);
-    };
-
-    handleResize();
-    window.addEventListener("resize", handleResize, { passive: true });
-
     // 滚动速度采样
     const onScroll = () => {
+      if (prefersReducedMotion) return;
       const now = performance.now();
       const dt = Math.max(now - lastScrollTime, 8);
       const currentScroll = window.scrollY;
@@ -186,6 +170,7 @@ export const OpticalBokehField: React.FC = () => {
 
     // 触摸/鼠标微波感应
     const onPointerMove = (e: MouseEvent | TouchEvent) => {
+      if (prefersReducedMotion) return;
       pointerActive = true;
       if ("touches" in e && e.touches.length > 0) {
         pointerX = e.touches[0].clientX;
@@ -206,22 +191,28 @@ export const OpticalBokehField: React.FC = () => {
     window.addEventListener("touchmove", onPointerMove, { passive: true });
     window.addEventListener("mouseleave", onPointerLeave);
     window.addEventListener("touchend", onPointerLeave);
+    window.addEventListener("touchcancel", onPointerLeave);
 
-    // 渲染主循环
+    // 渲染单帧
     let lastFrameTime = performance.now();
 
-    const render = (time: number) => {
-      animId = requestAnimationFrame(render);
-
-      const delta = Math.min(time - lastFrameTime, 32);
-      lastFrameTime = time;
+    const drawFrame = (time: number, staticOnly: boolean) => {
+      const delta = staticOnly ? 0 : Math.min(time - lastFrameTime, 32);
+      if (!staticOnly) {
+        lastFrameTime = time;
+      }
 
       // 速度弹簧阻尼衰减
-      currentVelocity += (targetVelocity - currentVelocity) * 0.08;
-      targetVelocity *= 0.92; // 阻尼自然归零
+      if (!staticOnly) {
+        currentVelocity += (targetVelocity - currentVelocity) * 0.08;
+        targetVelocity *= 0.92; // 阻尼自然归零
+      } else {
+        currentVelocity = 0;
+        targetVelocity = 0;
+      }
 
       // 减弱动态时锁定速度为 0
-      const effectiveVelocity = prefersReducedMotion ? 0 : currentVelocity;
+      const effectiveVelocity = staticOnly ? 0 : currentVelocity;
       const warpFactor = Math.min(Math.abs(effectiveVelocity) * 0.04, 0.4);
 
       ctx.save();
@@ -240,7 +231,7 @@ export const OpticalBokehField: React.FC = () => {
 
       for (let i = 0; i < orbs.length; i++) {
         const orb = orbs[i];
-        if (!prefersReducedMotion) {
+        if (!staticOnly) {
           orb.phase += orb.phaseSpeed * (delta / 16);
         }
 
@@ -280,7 +271,7 @@ export const OpticalBokehField: React.FC = () => {
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
 
-        if (!prefersReducedMotion) {
+        if (!staticOnly) {
           p.x += p.vx * p.z;
           // 粒子受滑动力学牵引（近大远小，高 Z 深度拉扯更剧烈）
           p.y += (p.vy - effectiveVelocity * 0.6) * p.z;
@@ -307,12 +298,14 @@ export const OpticalBokehField: React.FC = () => {
         if (p.y > height + 20) p.y = -20;
 
         const r = p.baseRadius * p.z;
-        const currentAlpha = Math.min(p.alpha * (0.8 + Math.sin(time * 0.002 + i) * 0.2), 0.95);
+        const currentAlpha = staticOnly
+          ? Math.min(p.alpha * 0.85, 0.95)
+          : Math.min(p.alpha * (0.8 + Math.sin(time * 0.002 + i) * 0.2), 0.95);
 
         // 如果滑动速度大，拉出微小的运动拖尾光丝 (Streak)
         const streak = Math.abs(effectiveVelocity) * p.z * 1.8;
 
-        if (streak > 1.2 && !prefersReducedMotion) {
+        if (streak > 1.2 && !staticOnly) {
           ctx.strokeStyle = `rgba(244, 244, 241, ${currentAlpha * 0.6})`;
           ctx.lineWidth = r * 0.8;
           ctx.beginPath();
@@ -349,28 +342,91 @@ export const OpticalBokehField: React.FC = () => {
       ctx.restore();
     };
 
-    animId = requestAnimationFrame(render);
-
-    // 监听页面可见性，切到后台时自动挂起降低能耗
-    const onVisibilityChange = () => {
-      if (document.hidden) {
+    const stopLoop = () => {
+      if (animId) {
         cancelAnimationFrame(animId);
-      } else {
+        animId = 0;
+      }
+    };
+
+    const render = (time: number) => {
+      animId = 0;
+      if (prefersReducedMotion || document.hidden) return;
+      drawFrame(time, false);
+      animId = requestAnimationFrame(render);
+    };
+
+    const startLoop = () => {
+      stopLoop();
+      if (prefersReducedMotion) {
+        drawFrame(0, true);
+        return;
+      }
+      if (!document.hidden) {
         lastFrameTime = performance.now();
         animId = requestAnimationFrame(render);
       }
     };
+
+    const handleResize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      // 限制 DPR 最高为 1.5，避免高刷 Retina 屏算力过载发热
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+
+      initOrbs(width, height);
+      initParticles(width, height);
+      if (prefersReducedMotion) {
+        drawFrame(0, true);
+      }
+    };
+
+    handleResize();
+    window.addEventListener("resize", handleResize, { passive: true });
+
+    // 减弱动态时只绘制一次静态散景，不再空转 60fps rAF
+    startLoop();
+
+    // 监听页面可见性，切到后台时自动挂起降低能耗
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      prefersReducedMotion = e.matches;
+      startLoop();
+    };
+    if (typeof motionQuery.addEventListener === "function") {
+      motionQuery.addEventListener("change", onMotionChange);
+    } else if (typeof motionQuery.addListener === "function") {
+      motionQuery.addListener(onMotionChange);
+    }
+
     return () => {
-      cancelAnimationFrame(animId);
+      stopLoop();
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("mousemove", onPointerMove);
       window.removeEventListener("touchmove", onPointerMove);
       window.removeEventListener("mouseleave", onPointerLeave);
       window.removeEventListener("touchend", onPointerLeave);
+      window.removeEventListener("touchcancel", onPointerLeave);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (typeof motionQuery.removeEventListener === "function") {
+        motionQuery.removeEventListener("change", onMotionChange);
+      } else if (typeof motionQuery.removeListener === "function") {
+        motionQuery.removeListener(onMotionChange);
+      }
     };
   }, []);
 

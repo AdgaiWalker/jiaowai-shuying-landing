@@ -86,6 +86,7 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
   );
 
   const calculateProgress = useCallback((scrollTop: number, start: number, end: number) => {
+    if (end <= start) return scrollTop >= end ? 1 : 0;
     if (scrollTop < start) return 0;
     if (scrollTop > end) return 1;
     return (scrollTop - start) / (end - start);
@@ -126,6 +127,10 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
 
     const endElement = rootRef.current?.querySelector('.scroll-stack-end') as HTMLElement | null;
     const endElementTop = endElement ? getElementOffset(endElement) : 0;
+    // 移动端 / 减弱动态：景深模糊降载为 0（每帧仅判定一次，避免在循环内重复 matchMedia）
+    const effectiveBlur = window.matchMedia('(max-width: 767px), (prefers-reduced-motion: reduce)').matches
+      ? 0
+      : blurAmount;
 
     cardsRef.current.forEach((card, i) => {
       if (!card) return;
@@ -143,8 +148,6 @@ const ScrollStack: React.FC<ScrollStackProps> = ({
       const rotation = rotationAmount ? i * rotationAmount * scaleProgress : 0;
 
       let blur = 0;
-      // 移动端 / 减弱动态：景深模糊降载为 0（inline style 不受 CSS media query 覆盖，必须在此处判断）
-      const effectiveBlur = window.matchMedia('(max-width: 767px), (prefers-reduced-motion: reduce)').matches ? 0 : blurAmount;
       if (effectiveBlur) {
         let topCardIndex = 0;
         for (let j = 0; j < total; j++) {

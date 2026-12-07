@@ -152,9 +152,9 @@ export function Highlights() {
                     setSelectedIdx(0);
                     setActiveLightboxIdx(0);
                   }}
-                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-full border border-accent/40 bg-accent/20 py-2.5 font-mono text-xs text-paper transition-all hover:bg-accent hover:text-white active:scale-95"
+                  className="group mt-6 flex w-full items-center justify-center gap-2 rounded-full border border-accent/40 bg-accent/20 py-2.5 font-mono text-xs text-paper transition-all hover:bg-accent hover:text-white active:scale-95"
                 >
-                  <Play size={14} weight="fill" className="text-accent group-hover:text-white" />
+                  <Play size={14} weight="fill" aria-hidden className="text-accent transition-colors group-hover:text-white" />
                   <span>观看团省委转发原片 ▶</span>
                 </button>
               </div>

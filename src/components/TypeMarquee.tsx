@@ -18,7 +18,7 @@ export function TypeMarquee({ items }: { items: string[] }) {
 
   return (
     <div
-      className="marquee group relative overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] md:[mask-image:none]"
+      className="marquee type-marquee group relative overflow-hidden py-1 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] md:[mask-image:none]"
       aria-label="活动类型"
     >
       <div className="marquee-track flex w-max group-hover:[animation-play-state:paused] motion-reduce:animate-none motion-reduce:flex-wrap motion-reduce:w-auto">

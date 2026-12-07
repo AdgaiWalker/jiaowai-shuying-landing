@@ -49,7 +49,11 @@ const GlareHover: React.FC<GlareHoverProps> = ({
 
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const animateIn = () => {
+    if (prefersReducedMotion()) return;
     const el = overlayRef.current;
     if (!el) return;
 
@@ -60,6 +64,7 @@ const GlareHover: React.FC<GlareHoverProps> = ({
   };
 
   const animateOut = () => {
+    if (prefersReducedMotion()) return;
     const el = overlayRef.current;
     if (!el) return;
 

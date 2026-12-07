@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "motion/react";
 import type { PhotoSpec } from "../../config/site";
 
 /**
  * 候选 1：暗房悬挂相纸 (XPBD 物理摆动与翻转相片)
- * 
+ *
  * 物理特性 (XPBD Constraints)：
  * 1. 顶部单点/双点铰接锚定（木夹咬合）；
  * 2. 四角刚性距离约束与抗剪切对角线；
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function DarkroomHangingPhoto({ spec }: Props) {
+  const reduce = useReducedMotion() ?? false;
   const containerRef = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
 
@@ -23,17 +25,37 @@ export function DarkroomHangingPhoto({ spec }: Props) {
   const omegaRef = useRef(0);
   const isDraggingRef = useRef(false);
   const dragStartX = useRef(0);
+  const dragStartY = useRef(0);
   const dragStartAngle = useRef(0);
+  const touchAxisRef = useRef<"x" | "y" | null>(null);
   const photoCardRef = useRef<HTMLDivElement>(null);
+  const frameIdRef = useRef(0);
+  const lastTimeRef = useRef(0);
+  const flippedRef = useRef(flipped);
+  flippedRef.current = flipped;
 
-  useEffect(() => {
-    let frameId: number;
-    let lastTime = performance.now();
+  const applyTransform = useCallback((isFlipped: boolean) => {
+    if (!photoCardRef.current) return;
+    const deg = (angleRef.current * 180) / Math.PI;
+    photoCardRef.current.style.transform = `rotate(${deg.toFixed(2)}deg) rotateY(${isFlipped ? 180 : 0}deg)`;
+  }, []);
 
-    const animate = () => {
-      const now = performance.now();
-      const dt = Math.min((now - lastTime) / 1000, 0.033);
-      lastTime = now;
+  const stopLoop = useCallback(() => {
+    if (frameIdRef.current) {
+      cancelAnimationFrame(frameIdRef.current);
+      frameIdRef.current = 0;
+    }
+  }, []);
+
+  // 按需驱动的物理循环：静止归零后自动休眠，避免移动端常驻 60fps 空转
+  const wakeLoop = useCallback(() => {
+    if (reduce || frameIdRef.current) return;
+    lastTimeRef.current = performance.now();
+
+    const step = (now: number) => {
+      frameIdRef.current = 0;
+      const dt = Math.min((now - lastTimeRef.current) / 1000, 0.033);
+      lastTimeRef.current = now;
 
       if (!isDraggingRef.current) {
         // XPBD 阻尼摆动模拟：重力恢复力矩 tau = -g/L * sin(theta)
@@ -44,59 +66,98 @@ export function DarkroomHangingPhoto({ spec }: Props) {
         omegaRef.current = (omegaRef.current + torque * dt) * damping;
         angleRef.current += omegaRef.current * dt;
 
-        // 避免微小高频抖动
+        // 避免微小高频抖动，收敛后归零休眠
         if (Math.abs(angleRef.current) < 0.002 && Math.abs(omegaRef.current) < 0.005) {
           angleRef.current = 0;
           omegaRef.current = 0;
         }
       }
 
-      if (photoCardRef.current) {
-        // 应用摆角与轻微透视倾斜
-        const deg = (angleRef.current * 180) / Math.PI;
-        photoCardRef.current.style.transform = `rotate(${deg.toFixed(2)}deg) rotateY(${flipped ? 180 : 0}deg)`;
-      }
+      applyTransform(flippedRef.current);
 
-      frameId = requestAnimationFrame(animate);
+      if (isDraggingRef.current || angleRef.current !== 0 || omegaRef.current !== 0) {
+        frameIdRef.current = requestAnimationFrame(step);
+      }
     };
 
-    frameId = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frameId);
-  }, [flipped]);
+    frameIdRef.current = requestAnimationFrame(step);
+  }, [reduce, applyTransform]);
 
-  const onPointerDown = (clientX: number) => {
+  useEffect(() => {
+    if (reduce) {
+      stopLoop();
+      angleRef.current = 0;
+      omegaRef.current = 0;
+    }
+    applyTransform(flipped);
+  }, [flipped, reduce, applyTransform, stopLoop]);
+
+  useEffect(() => stopLoop, [stopLoop]);
+
+  const onPointerDown = (clientX: number, clientY = 0) => {
+    if (reduce) return;
     isDraggingRef.current = true;
+    touchAxisRef.current = null;
     dragStartX.current = clientX;
+    dragStartY.current = clientY;
     dragStartAngle.current = angleRef.current;
     omegaRef.current = 0;
+    wakeLoop();
   };
 
-  const onPointerMove = (clientX: number) => {
-    if (!isDraggingRef.current) return;
+  const onPointerMove = (clientX: number, clientY?: number) => {
+    if (reduce || !isDraggingRef.current) return;
     const dx = clientX - dragStartX.current;
+    if (clientY !== undefined) {
+      const dy = clientY - dragStartY.current;
+      if (touchAxisRef.current === null && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+        touchAxisRef.current = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+      }
+      // 纵向滚动意图：立即释放拖拽，不劫持页面滚动
+      if (touchAxisRef.current === "y") {
+        isDraggingRef.current = false;
+        wakeLoop();
+        return;
+      }
+    }
     // 将水平像素位移换算为摆角弧度
     angleRef.current = Math.max(-0.65, Math.min(0.65, dragStartAngle.current + dx * 0.005));
+    applyTransform(flippedRef.current);
   };
 
-  const onPointerUp = (clientX: number) => {
+  const onPointerUp = (clientX?: number) => {
     if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
-    const dx = clientX - dragStartX.current;
-    // 注入松手瞬时角速度
-    omegaRef.current = dx * 0.06;
+    touchAxisRef.current = null;
+    if (!reduce && clientX !== undefined) {
+      const dx = clientX - dragStartX.current;
+      // 注入松手瞬时角速度
+      omegaRef.current = dx * 0.06;
+    }
+    wakeLoop();
   };
 
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto flex w-full max-w-[360px] flex-col items-center select-none pt-3"
-      onMouseDown={(e) => onPointerDown(e.clientX)}
+      className="relative mx-auto flex w-full max-w-[360px] flex-col items-center select-none touch-pan-y pt-3"
+      onMouseDown={(e) => onPointerDown(e.clientX, e.clientY)}
       onMouseMove={(e) => onPointerMove(e.clientX)}
       onMouseUp={(e) => onPointerUp(e.clientX)}
       onMouseLeave={(e) => onPointerUp(e.clientX)}
-      onTouchStart={(e) => onPointerDown(e.touches[0].clientX)}
-      onTouchMove={(e) => onPointerMove(e.touches[0].clientX)}
-      onTouchEnd={(e) => onPointerUp(e.changedTouches[0].clientX)}
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        if (t) onPointerDown(t.clientX, t.clientY);
+      }}
+      onTouchMove={(e) => {
+        const t = e.touches[0];
+        if (t) onPointerMove(t.clientX, t.clientY);
+      }}
+      onTouchEnd={(e) => {
+        const t = e.changedTouches[0];
+        onPointerUp(t?.clientX);
+      }}
+      onTouchCancel={() => onPointerUp()}
     >
       {/* 顶部暗房金属晾线与悬挂木夹 */}
       <div className="relative z-10 flex flex-col items-center">
@@ -112,12 +173,17 @@ export function DarkroomHangingPhoto({ spec }: Props) {
       <div
         ref={photoCardRef}
         style={{ transformOrigin: "top center", transformStyle: "preserve-3d" }}
-        className="group relative -mt-1 w-full cursor-grab will-change-transform active:cursor-grabbing transition-shadow"
+        className={`group relative -mt-1 w-full will-change-transform transition-shadow ${
+          reduce ? "" : "cursor-grab active:cursor-grabbing"
+        }`}
       >
         {/* 正面：暗房手工冲印相纸 */}
         <div
+          aria-hidden={flipped}
           style={{ backfaceVisibility: "hidden" }}
-          className="relative rounded-none border border-line bg-paper p-2 pb-6 shadow-[0_16px_32px_-12px_rgba(0,0,0,0.8)]"
+          className={`relative rounded-none border border-line bg-paper p-2 pb-6 shadow-[0_16px_32px_-12px_rgba(0,0,0,0.8)] ${
+            flipped ? "pointer-events-none" : ""
+          }`}
         >
           {spec.src ? (
             <img
@@ -141,12 +207,13 @@ export function DarkroomHangingPhoto({ spec }: Props) {
 
           {/* 交互小引导 */}
           <div className="mt-1 flex items-center justify-between px-1 text-[9px] text-ink/40">
-            <span>可单指横划轻晃</span>
+            <span>{reduce ? "暗房手工冲印档案" : "可单指横划轻晃"}</span>
             <button
               type="button"
+              tabIndex={flipped ? -1 : undefined}
               onClick={(e) => {
                 e.stopPropagation();
-                setFlipped(!flipped);
+                setFlipped(true);
               }}
               className="text-accent underline underline-offset-2"
             >
@@ -157,11 +224,14 @@ export function DarkroomHangingPhoto({ spec }: Props) {
 
         {/* 反面：底片冲洗参数卡与暗房签章 */}
         <div
+          aria-hidden={!flipped}
           style={{
             backfaceVisibility: "hidden",
             transform: "rotateY(180deg)",
           }}
-          className="absolute inset-0 flex flex-col justify-between rounded-none border border-line bg-ink-soft p-4 text-paper shadow-[0_16px_32px_-12px_rgba(0,0,0,0.8)]"
+          className={`absolute inset-0 flex flex-col justify-between rounded-none border border-line bg-ink-soft p-4 text-paper shadow-[0_16px_32px_-12px_rgba(0,0,0,0.8)] ${
+            !flipped ? "pointer-events-none" : ""
+          }`}
         >
           <div>
             <div className="flex items-center justify-between border-b border-line pb-2 font-mono text-[10px] text-faint">
@@ -179,6 +249,7 @@ export function DarkroomHangingPhoto({ spec }: Props) {
             <span className="text-faint">“你将亲手洗出第一张照片”</span>
             <button
               type="button"
+              tabIndex={!flipped ? -1 : undefined}
               onClick={(e) => {
                 e.stopPropagation();
                 setFlipped(false);

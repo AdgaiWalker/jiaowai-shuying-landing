@@ -33,9 +33,14 @@ export function Works() {
             />
 
             {/* 胶囊分段控制器 (Segmented Control) */}
-            <div className="flex items-center self-start md:self-auto rounded-full border border-white/10 bg-white/5 p-1 text-xs backdrop-blur-md mb-12 md:mb-16">
+            <div
+              role="group"
+              aria-label="展廊浏览模式"
+              className="flex items-center self-start md:self-auto rounded-full border border-white/10 bg-white/5 p-1 text-xs backdrop-blur-md mb-12 md:mb-16"
+            >
               <button
                 type="button"
+                aria-pressed={viewMode === "fluid"}
                 onClick={() => setViewMode("fluid")}
                 className={`rounded-full px-4 py-1.5 transition-all ${
                   viewMode === "fluid"
@@ -43,10 +48,11 @@ export function Works() {
                     : "text-muted hover:text-paper"
                 }`}
               >
-                 流体相册
+                流体相册
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "spiral"}
                 onClick={() => setViewMode("spiral")}
                 className={`rounded-full px-4 py-1.5 transition-all ${
                   viewMode === "spiral"
@@ -58,6 +64,7 @@ export function Works() {
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "reel"}
                 onClick={() => setViewMode("reel")}
                 className={`rounded-full px-4 py-1.5 transition-all ${
                   viewMode === "reel"
@@ -125,6 +132,8 @@ export function Works() {
                   {douyinUrl ? (
                     <a
                       href={douyinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="ml-1 text-accent underline underline-offset-4 hover:text-accent-deep transition-colors"
                     >
                       在抖音打开 ↗

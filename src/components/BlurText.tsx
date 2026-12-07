@@ -1,4 +1,4 @@
-import { motion, type Transition, type Easing } from 'motion/react';
+import { motion, useReducedMotion, type Transition, type Easing } from 'motion/react';
 import { useEffect, useRef, useState, useMemo } from 'react';
 
 type BlurTextProps = {
@@ -46,11 +46,20 @@ const BlurText: React.FC<BlurTextProps> = ({
   stepDuration = 0.35,
   tag = 'p'
 }) => {
+  const reduce = useReducedMotion() ?? false;
   const elements = animateBy === 'words' ? text.split(' ') : text.split('');
   const [inView, setInView] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
+    if (reduce) {
+      setInView(true);
+      return;
+    }
     if (!ref.current) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -62,7 +71,7 @@ const BlurText: React.FC<BlurTextProps> = ({
     );
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [threshold, rootMargin]);
+  }, [threshold, rootMargin, reduce]);
 
   const defaultFrom = useMemo(
     () =>
@@ -90,6 +99,10 @@ const BlurText: React.FC<BlurTextProps> = ({
   const times = Array.from({ length: stepCount }, (_, i) => (stepCount === 1 ? 0 : i / (stepCount - 1)));
 
   const Tag = tag;
+
+  if (reduce) {
+    return <Tag className={`blur-text ${className}`}>{text}</Tag>;
+  }
 
   return (
     <Tag ref={ref} aria-label={text} className={`blur-text ${className} flex flex-wrap`}>

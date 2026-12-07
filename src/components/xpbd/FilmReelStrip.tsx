@@ -1,11 +1,12 @@
-import { useState, useRef, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "motion/react";
 import { ArrowsOutSimple, FilmSlate, Play } from "@phosphor-icons/react";
 import { Lightbox } from "../Lightbox";
 import { featuredVideo } from "../../config/site";
 
 /**
  * 候选 3：35mm 机械过片分镜胶片帘 (FilmReelStrip)
- * 
+ *
  * 物理特性 (XPBD Constraints)：
  * 1. 胶片链条横向位移约束 (Chain Link Constraint)：每个分镜帧格由不可伸长链环连接；
  * 2. 机械过片拨盘 A 驱动分镜传送带 B：按住过片拨杆拉动，胶片带带齿孔位移，带有机械卡点惯性回弹；
@@ -52,6 +53,7 @@ const frames: ReelItem[] = [
 ];
 
 export function FilmReelStrip() {
+  const reduce = useReducedMotion() ?? false;
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
@@ -59,17 +61,44 @@ export function FilmReelStrip() {
   const offsetRef = useRef(0);
   const velocityRef = useRef(0);
   const isDraggingRef = useRef(false);
+  const dragMovedRef = useRef(false);
   const startXRef = useRef(0);
+  const startYRef = useRef(0);
   const startOffsetRef = useRef(0);
+  const touchAxisRef = useRef<"x" | "y" | null>(null);
   const reelTrackRef = useRef<HTMLDivElement>(null);
+  const frameIdRef = useRef(0);
+  const activeIdxRef = useRef(activeIdx);
+  activeIdxRef.current = activeIdx;
 
-  useEffect(() => {
-    let frameId: number;
+  const applyOffset = useCallback(() => {
+    if (reelTrackRef.current) {
+      reelTrackRef.current.style.transform = `translate3d(${offsetRef.current.toFixed(1)}px, 0, 0)`;
+    }
+  }, []);
 
-    const animate = () => {
+  const stopLoop = useCallback(() => {
+    if (frameIdRef.current) {
+      cancelAnimationFrame(frameIdRef.current);
+      frameIdRef.current = 0;
+    }
+  }, []);
+
+  const wakeLoop = useCallback(() => {
+    if (reduce) {
+      offsetRef.current = -activeIdxRef.current * 280;
+      velocityRef.current = 0;
+      applyOffset();
+      return;
+    }
+    if (frameIdRef.current) return;
+
+    const step = () => {
+      frameIdRef.current = 0;
+      const targetOffset = -activeIdxRef.current * 280;
+
       if (!isDraggingRef.current) {
         // XPBD 弹簧吸附至当前 activeIdx 目标点
-        const targetOffset = -activeIdx * 280;
         const diff = targetOffset - offsetRef.current;
         const springForce = diff * 0.12; // 弹性系数
         const damping = 0.85; // 阻尼
@@ -83,40 +112,83 @@ export function FilmReelStrip() {
         }
       }
 
-      if (reelTrackRef.current) {
-        reelTrackRef.current.style.transform = `translate3d(${offsetRef.current.toFixed(1)}px, 0, 0)`;
-      }
+      applyOffset();
 
-      frameId = requestAnimationFrame(animate);
+      if (
+        isDraggingRef.current ||
+        offsetRef.current !== targetOffset ||
+        velocityRef.current !== 0
+      ) {
+        frameIdRef.current = requestAnimationFrame(step);
+      }
     };
 
-    frameId = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frameId);
-  }, [activeIdx]);
+    frameIdRef.current = requestAnimationFrame(step);
+  }, [reduce, applyOffset]);
 
-  const onPointerDown = (clientX: number) => {
+  useEffect(() => {
+    if (reduce) {
+      stopLoop();
+      offsetRef.current = -activeIdx * 280;
+      velocityRef.current = 0;
+      applyOffset();
+      return;
+    }
+    wakeLoop();
+  }, [activeIdx, reduce, applyOffset, stopLoop, wakeLoop]);
+
+  useEffect(() => stopLoop, [stopLoop]);
+
+  const onPointerDown = (clientX: number, clientY = 0) => {
     isDraggingRef.current = true;
+    dragMovedRef.current = false;
+    touchAxisRef.current = null;
     startXRef.current = clientX;
+    startYRef.current = clientY;
     startOffsetRef.current = offsetRef.current;
     velocityRef.current = 0;
+    if (!reduce) wakeLoop();
   };
 
-  const onPointerMove = (clientX: number) => {
+  const onPointerMove = (clientX: number, clientY?: number) => {
     if (!isDraggingRef.current) return;
     const dx = clientX - startXRef.current;
-    offsetRef.current = startOffsetRef.current + dx;
+    if (clientY !== undefined) {
+      const dy = clientY - startYRef.current;
+      if (touchAxisRef.current === null && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+        touchAxisRef.current = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+      }
+      if (touchAxisRef.current === "y") {
+        isDraggingRef.current = false;
+        wakeLoop();
+        return;
+      }
+    }
+    if (Math.abs(dx) > 8) {
+      dragMovedRef.current = true;
+    }
+    if (!reduce) {
+      offsetRef.current = startOffsetRef.current + dx;
+      applyOffset();
+    }
   };
 
-  const onPointerUp = (clientX: number) => {
+  const onPointerUp = (clientX?: number) => {
     if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
-    const dx = clientX - startXRef.current;
-
-    // 换算当前最近卡位
-    if (dx < -40 && activeIdx < frames.length - 1) {
-      setActiveIdx(activeIdx + 1);
-    } else if (dx > 40 && activeIdx > 0) {
-      setActiveIdx(activeIdx - 1);
+    touchAxisRef.current = null;
+    if (clientX !== undefined) {
+      const dx = clientX - startXRef.current;
+      // 换算当前最近卡位
+      if (dx < -40 && activeIdx < frames.length - 1) {
+        setActiveIdx(activeIdx + 1);
+      } else if (dx > 40 && activeIdx > 0) {
+        setActiveIdx(activeIdx - 1);
+      } else {
+        wakeLoop();
+      }
+    } else {
+      wakeLoop();
     }
   };
 
@@ -132,7 +204,7 @@ export function FilmReelStrip() {
       {/* 顶部机械过片舱顶头：带齿孔标尺与拨片指示器 */}
       <div className="flex items-center justify-between border-b border-line pb-3 gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <FilmSlate size={18} className="text-accent shrink-0" />
+          <FilmSlate size={18} aria-hidden className="text-accent shrink-0" />
           <span className="font-serif text-sm text-paper truncate">35mm 分镜胶片舱</span>
           <span className="font-mono text-xs text-faint shrink-0">
             [{activeIdx + 1}/{frames.length}]
@@ -165,22 +237,34 @@ export function FilmReelStrip() {
 
       {/* 中部：35mm 胶片带传送轨 (XPBD 链式拖拽视窗) */}
       <div
-        className="relative mt-4 h-48 w-full overflow-hidden border border-line bg-ink cursor-grab active:cursor-grabbing"
-        onMouseDown={(e) => onPointerDown(e.clientX)}
+        className={`relative mt-4 h-48 w-full overflow-hidden border border-line bg-ink touch-pan-y ${
+          reduce ? "" : "cursor-grab active:cursor-grabbing"
+        }`}
+        onMouseDown={(e) => onPointerDown(e.clientX, e.clientY)}
         onMouseMove={(e) => onPointerMove(e.clientX)}
         onMouseUp={(e) => onPointerUp(e.clientX)}
         onMouseLeave={(e) => onPointerUp(e.clientX)}
-        onTouchStart={(e) => onPointerDown(e.touches[0].clientX)}
-        onTouchMove={(e) => onPointerMove(e.touches[0].clientX)}
-        onTouchEnd={(e) => onPointerUp(e.changedTouches[0].clientX)}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) onPointerDown(t.clientX, t.clientY);
+        }}
+        onTouchMove={(e) => {
+          const t = e.touches[0];
+          if (t) onPointerMove(t.clientX, t.clientY);
+        }}
+        onTouchEnd={(e) => {
+          const t = e.changedTouches[0];
+          onPointerUp(t?.clientX);
+        }}
+        onTouchCancel={() => onPointerUp()}
       >
         {/* 上下两侧 35mm 真实齿孔排布带 */}
-        <div className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-between px-2">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-between px-2">
           {Array.from({ length: 24 }).map((_, i) => (
             <span key={i} className="h-2 w-1.5 rounded-[1px] bg-paper/20" />
           ))}
         </div>
-        <div className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex justify-between px-2">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex justify-between px-2">
           {Array.from({ length: 24 }).map((_, i) => (
             <span key={i} className="h-2 w-1.5 rounded-[1px] bg-paper/20" />
           ))}
@@ -193,19 +277,26 @@ export function FilmReelStrip() {
           style={{ marginLeft: "-130px" }}
         >
           {frames.map((f, i) => (
-            <div
+            <button
+              type="button"
               key={f.id}
+              aria-pressed={activeIdx === i}
+              aria-label={activeIdx === i ? `播放或查看大图：${f.title}` : `切换到${f.title}`}
               onClick={() => {
+                if (dragMovedRef.current) {
+                  dragMovedRef.current = false;
+                  return;
+                }
                 if (activeIdx === i) setLightboxOpen(true);
                 else setActiveIdx(i);
               }}
-              className={`relative h-40 w-64 shrink-0 overflow-hidden border transition-all duration-200 ${
+              className={`relative h-40 w-64 shrink-0 overflow-hidden border text-left transition-all duration-200 motion-reduce:transition-none ${
                 activeIdx === i
                   ? "border-accent shadow-[0_0_24px_rgba(229,72,77,0.3)] opacity-100 scale-100"
                   : "border-line opacity-45 scale-95"
               }`}
             >
-              <img src={f.img} alt={f.title} className="h-full w-full object-cover" />
+              <img src={f.img} alt={f.title} draggable={false} className="h-full w-full object-cover" />
               <div className="absolute inset-0 bg-gradient-to-t from-ink via-transparent to-transparent" />
               <div className="absolute bottom-2 left-2 right-2 flex items-baseline justify-between text-paper">
                 <span className="font-serif text-xs truncate">{f.title}</span>
@@ -215,12 +306,12 @@ export function FilmReelStrip() {
               {/* 当前激活帧播放标记 */}
               {activeIdx === i && (
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <div className="flex size-10 items-center justify-center rounded-full bg-accent/90 text-ink shadow-lg transition-transform hover:scale-110">
-                    <Play size={16} weight="fill" />
+                  <div className="flex size-10 items-center justify-center rounded-full bg-accent/90 text-ink shadow-lg transition-transform hover:scale-110 motion-reduce:transition-none">
+                    <Play size={16} weight="fill" aria-hidden />
                   </div>
                 </div>
               )}
-            </div>
+            </button>
           ))}
         </div>
       </div>
@@ -236,7 +327,7 @@ export function FilmReelStrip() {
           onClick={() => setLightboxOpen(true)}
           className="flex items-center gap-1.5 border border-line bg-ink px-3 py-1.5 text-xs text-paper transition-colors hover:border-accent hover:text-accent"
         >
-          <ArrowsOutSimple size={14} />
+          <ArrowsOutSimple size={14} aria-hidden />
           <span>全屏看成片 / 剧照</span>
         </button>
       </div>
@@ -244,7 +335,13 @@ export function FilmReelStrip() {
       <Lightbox
         items={[
           featuredVideo.video
-            ? { type: "video", src: featuredVideo.video, caption: curFrame.title, hint: curFrame.desc }
+            ? {
+                type: "video",
+                src: featuredVideo.video,
+                poster: featuredVideo.poster,
+                caption: curFrame.title,
+                hint: curFrame.desc,
+              }
             : { src: curFrame.img, title: curFrame.title, caption: curFrame.desc, hint: curFrame.desc, spec: "35mm", ratio: "3/2" },
         ]}
         index={lightboxOpen ? 0 : null}

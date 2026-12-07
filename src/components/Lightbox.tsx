@@ -6,7 +6,7 @@ import {
   useReducedMotion,
   useTransform,
 } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { PhotoSpec } from "../config/site";
 
 type LightboxItem =
@@ -32,6 +32,15 @@ export function Lightbox({ items, index, onClose, onNavigate }: Props) {
   const open = index !== null;
   const item = open ? items[index] : null;
   const reduce = useReducedMotion() ?? false;
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // 为 iOS Safari 与微信 X5 WebView 补齐内联播放属性，避免自动接管全屏播放器
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.setAttribute("webkit-playsinline", "true");
+    v.setAttribute("x5-playsinline", "true");
+  }, [index, item]);
 
   // 1:1 动态位移与 Apple 材质透明度/微缩映射
   const dragX = useMotionValue(0);
@@ -135,7 +144,7 @@ export function Lightbox({ items, index, onClose, onNavigate }: Props) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: reduce ? 0.01 : 0.22, ease: [0.16, 1, 0.3, 1] }}
         >
           {/* 动态暗场背景：随跟手下拉平滑透出后方界面 */}
           <motion.div
@@ -190,7 +199,9 @@ export function Lightbox({ items, index, onClose, onNavigate }: Props) {
 
           {/* 核心展示区：支持 1:1 跟手拖拽、动量飞出、橡皮筋阻尼回弹 */}
           <div
-            className="relative z-10 flex flex-1 items-center justify-center overflow-hidden p-4 md:p-10 cursor-grab active:cursor-grabbing"
+            className={`relative z-10 flex flex-1 items-center justify-center overflow-hidden p-4 md:p-10 ${
+              !reduce && !isVideo(item) ? "cursor-grab active:cursor-grabbing" : ""
+            }`}
             onClick={onClose}
           >
             <motion.div
@@ -208,24 +219,30 @@ export function Lightbox({ items, index, onClose, onNavigate }: Props) {
                       scale: mediaScale,
                     }
               }
-              initial={{ opacity: 0, scale: 0.94 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.94 }}
-              transition={{
-                type: "spring",
-                stiffness: 340,
-                damping: 30,
-              }}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
+              animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
+              transition={
+                reduce
+                  ? { duration: 0.01 }
+                  : {
+                      type: "spring",
+                      stiffness: 340,
+                      damping: 30,
+                    }
+              }
               className="relative flex max-h-full max-w-full items-center justify-center"
               onClick={(e) => e.stopPropagation()}
             >
               {isVideo(item) ? (
                 <video
+                  ref={videoRef}
                   src={item.src}
                   poster={"poster" in item ? item.poster : undefined}
                   className="max-h-[75dvh] max-w-full shadow-2xl"
                   controls
-                  autoPlay
+                  playsInline
+                  autoPlay={!reduce}
                 />
               ) : (
                 <img
@@ -240,17 +257,47 @@ export function Lightbox({ items, index, onClose, onNavigate }: Props) {
 
           {/* 底部信息栏：Apple Optical Typography 与 Vibrancy 文本 */}
           <motion.div
-            className="apple-glass apple-hairline-t relative z-20 px-6 py-4 text-center transition-opacity"
+            className="apple-glass apple-hairline-t relative z-20 px-4 py-4 text-center transition-opacity md:px-6"
             style={{ opacity: reduce ? 1 : hintOpacity }}
           >
-            <p className="section-display font-serif text-base font-medium text-paper md:text-lg">
-              {label(item)}
-            </p>
-            {hint(item) ? (
-              <p className="mt-1 text-xs text-muted/90">{hint(item)}</p>
-            ) : null}
+            <div className="flex items-center justify-between gap-3 md:block">
+              {items.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => step(-1)}
+                  aria-label="上一张"
+                  className="apple-glass apple-hairline flex size-9 shrink-0 items-center justify-center text-paper active:scale-90 md:hidden"
+                >
+                  <ArrowLeft size={16} weight="regular" aria-hidden />
+                </button>
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <p className="section-display font-serif text-base font-medium text-paper md:text-lg">
+                  {label(item)}
+                </p>
+                {hint(item) ? (
+                  <p className="mt-1 text-xs text-muted/90">{hint(item)}</p>
+                ) : null}
+              </div>
+              {items.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => step(1)}
+                  aria-label="下一张"
+                  className="apple-glass apple-hairline flex size-9 shrink-0 items-center justify-center text-paper active:scale-90 md:hidden"
+                >
+                  <ArrowRight size={16} weight="regular" aria-hidden />
+                </button>
+              ) : null}
+            </div>
             <p className="micro-label mt-2 text-[10px] text-faint md:hidden">
-              轻扫切图 · 下拉退出
+              {!reduce && !isVideo(item)
+                ? items.length > 1
+                  ? "轻扫切图 · 下拉退出"
+                  : "下拉退出 · 点击遮罩关闭"
+                : items.length > 1
+                  ? "点击左右箭头切图 · 点遮罩关闭"
+                  : "点击遮罩或右上角关闭"}
             </p>
           </motion.div>
         </motion.div>

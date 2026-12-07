@@ -14,11 +14,12 @@ type Season = { name: string; desc: string; photo: PhotoSpec };
 export function SeasonMarquee({ seasons }: { seasons: Season[] }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
-  const card = (s: Season, i: number) => (
-    <figure key={s.name} className="w-[240px] shrink-0 md:w-[320px]">
+  const card = (s: Season, i: number, isCopy: boolean) => (
+    <figure key={`${s.name}-${isCopy ? "copy" : "orig"}`} className="w-[240px] shrink-0 md:w-[320px]">
       <button
         type="button"
         onClick={() => setOpenIndex(i)}
+        tabIndex={isCopy ? -1 : undefined}
         aria-label={`查看大图：${s.name}`}
         className="block w-full cursor-zoom-in"
       >
@@ -38,7 +39,7 @@ export function SeasonMarquee({ seasons }: { seasons: Season[] }) {
       aria-hidden={isCopy || undefined}
       className={`flex w-max shrink-0 items-end gap-4 pr-4 md:gap-6 md:pr-6 ${isCopy ? "marquee-copy" : ""}`}
     >
-      {seasons.map((s, i) => card(s, isCopy ? i + seasons.length : i))}
+      {seasons.map((s, i) => card(s, i, isCopy))}
     </div>
   );
 

@@ -1,5 +1,6 @@
 import { SpeakerHigh, SpeakerSlash, ArrowsOutSimple } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useReducedMotion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
 import { Lightbox } from "./Lightbox";
 import { featuredVideo } from "../config/site";
 
@@ -8,15 +9,27 @@ import { featuredVideo } from "../config/site";
  * 默认静音循环，点击按钮开声。右下角「放大」按钮可全屏查看（Lightbox）。
  */
 export function InlineVideo() {
+  const reduce = useReducedMotion() ?? false;
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
-  const toggleMute = () => {
+  // 同步 muted 属性并补齐 iOS/微信 X5 WebView 同层内联播放标记（避免 inline ref 回调在每次重渲染时强制静音）
+  useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    v.muted = !v.muted;
-    setMuted(v.muted);
+    v.muted = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.setAttribute("webkit-playsinline", "true");
+    v.setAttribute("x5-playsinline", "true");
+  }, []);
+
+  const toggleMute = () => {
+    setMuted((prev) => !prev);
   };
 
   if (!featuredVideo.video) {
@@ -39,15 +52,13 @@ export function InlineVideo() {
     <>
       <div className="relative border border-line bg-ink-soft">
         <video
-          ref={(el) => {
-            if (el) el.muted = true;
-            videoRef.current = el;
-          }}
+          ref={videoRef}
           src={featuredVideo.video}
           poster={featuredVideo.poster ?? undefined}
           muted={muted}
-          loop
-          autoPlay
+          loop={!reduce}
+          autoPlay={!reduce}
+          controls={reduce}
           playsInline
           preload="metadata"
           className="aspect-video w-full object-cover"
@@ -65,6 +76,7 @@ export function InlineVideo() {
             type="button"
             onClick={toggleMute}
             aria-label={muted ? "开启声音" : "静音"}
+            aria-pressed={!muted}
             className="flex size-10 items-center justify-center border border-paper/30 bg-ink/70 text-paper backdrop-blur transition-transform duration-100 active:scale-90"
           >
             {muted ? (
@@ -76,7 +88,15 @@ export function InlineVideo() {
         </div>
       </div>
       <Lightbox
-        items={[{ src: featuredVideo.video, type: "video", caption: "动态影像作品", hint: featuredVideo.hint }]}
+        items={[
+          {
+            src: featuredVideo.video,
+            poster: featuredVideo.poster,
+            type: "video",
+            caption: "动态影像作品",
+            hint: featuredVideo.hint,
+          },
+        ]}
         index={lightboxOpen ? 0 : null}
         onClose={() => setLightboxOpen(false)}
         onNavigate={() => {}}

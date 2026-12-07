@@ -135,9 +135,14 @@ details[open] .faq-icon {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .apple-glass {
+  .apple-glass,
+  .surface-glass,
+  .surface-glass-subtle {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+    background-color: var(--color-ink-soft) !important;
+  }
+  .apple-glass {
     background-color: var(--color-ink) !important;
   }
 }
@@ -171,7 +176,6 @@ input,
 textarea,
 select {
   transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease;
-  will-change: transform;
 }
 button:active,
 [role="button"]:active,
@@ -179,10 +183,35 @@ a:active,
 summary:active {
   transform: scale(0.972);
 }
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
 /* 主 CTA 用更强的反馈（已有 active:scale，此处做兜底） */
 a[href="#join"],
 button[type="button"] {
   transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  button,
+  [role="button"],
+  a,
+  summary,
+  input,
+  textarea,
+  select,
+  details .faq-icon {
+    transition: none;
+  }
+  button:active,
+  [role="button"]:active,
+  a:active,
+  summary:active {
+    transform: none;
+  }
 }
 
 /* 活动类型跑马灯：内容复制一份，translateX -50%→0 实现从左至右无缝漂移 */
@@ -230,19 +259,19 @@ button[type="button"] {
     animation: none;
   }
 }
-/* 手机端：活动类型标签行退化为静态可滑横条（照片带继续飘，见 .season-track） */
+/* 手机端：仅活动类型标签行（.type-marquee）退化为静态可滑横条，避免误隐藏四季照片带的 .marquee-copy 破坏无缝循环 */
 @media (max-width: 767px) {
-  .marquee-track {
+  .type-marquee .marquee-track {
     animation: none;
   }
-  .marquee-copy {
+  .type-marquee .marquee-copy {
     display: none;
   }
-  .marquee {
+  .type-marquee {
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .marquee::-webkit-scrollbar {
+  .type-marquee::-webkit-scrollbar {
     display: none;
   }
 }
