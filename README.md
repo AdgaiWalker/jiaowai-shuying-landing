@@ -16,7 +16,7 @@
 *专为黑河学院「焦外述影」摄影与视频综合创作社团打造的常青门户落地页。*  
 *电影质感视觉 · 暗房工艺纯物理动力学交互（XPBD）· 3D 空间垂直螺旋画廊 · 移动端与微信优先*
 
-[在线预览](https://hhxyjwsyst.online) · [BGM 试听室](http://localhost:5174/audio-preview.html) · [素材配置说明](#-素材与文案替换指南)
+[在线预览](https://hhxyjwsyst.online) · [BGM 试听室](https://hhxyjwsyst.online/audio-preview.html) · [素材配置说明](#-素材与文案替换指南)
 
 </div>
 
@@ -134,7 +134,7 @@ pnpm install
 pnpm dev
 ```
 
-本地服务将运行在 `http://localhost:5174/`。
+本地服务默认运行在 `http://localhost:5173/`（若端口被占用，Vite 会自动顺延）。
 
 ### 3. 类型检查与生产构建
 
