@@ -63,7 +63,11 @@ export function InlineVideo() {
           preload="metadata"
           className="aspect-video w-full object-cover"
         />
-        <div className="absolute bottom-3 right-3 flex items-center gap-2">
+        <div
+          className={`absolute right-3 flex items-center gap-2 ${
+            reduce ? "top-3" : "bottom-3"
+          }`}
+        >
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
@@ -72,19 +76,21 @@ export function InlineVideo() {
           >
             <ArrowsOutSimple size={18} weight="regular" aria-hidden />
           </button>
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={muted ? "开启声音" : "静音"}
-            aria-pressed={!muted}
-            className="flex size-10 items-center justify-center border border-paper/30 bg-ink/70 text-paper backdrop-blur transition-transform duration-100 active:scale-90"
-          >
-            {muted ? (
-              <SpeakerSlash size={18} weight="regular" aria-hidden />
-            ) : (
-              <SpeakerHigh size={18} weight="regular" aria-hidden />
-            )}
-          </button>
+          {!reduce ? (
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted ? "开启声音" : "静音"}
+              aria-pressed={!muted}
+              className="flex size-10 items-center justify-center border border-paper/30 bg-ink/70 text-paper backdrop-blur transition-transform duration-100 active:scale-90"
+            >
+              {muted ? (
+                <SpeakerSlash size={18} weight="regular" aria-hidden />
+              ) : (
+                <SpeakerHigh size={18} weight="regular" aria-hidden />
+              )}
+            </button>
+          ) : null}
         </div>
       </div>
       <Lightbox

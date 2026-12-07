@@ -237,6 +237,25 @@ const InfiniteSpiral = ({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
+    const onReducedMotionChange = () => {
+      if (reducedMotion.matches) {
+        stopLoop();
+        autoSpeedRef.current = 0;
+        progressRef.current = targetProgressRef.current;
+        applyLayout();
+      } else {
+        applyLayout();
+        if (visibleRef.current && !document.hidden) {
+          scheduleFrame();
+        }
+      }
+    };
+    if (typeof reducedMotion.addEventListener === 'function') {
+      reducedMotion.addEventListener('change', onReducedMotionChange);
+    } else if (typeof reducedMotion.addListener === 'function') {
+      reducedMotion.addListener(onReducedMotionChange);
+    }
+
     // 首次立即排版，并在允许动效时启动循环
     applyLayout();
     if (!reducedMotion.matches) {
@@ -251,6 +270,11 @@ const InfiniteSpiral = ({
       window.removeEventListener('resize', onWindowResize);
       window.removeEventListener('scroll', handleScroll);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (typeof reducedMotion.removeEventListener === 'function') {
+        reducedMotion.removeEventListener('change', onReducedMotionChange);
+      } else if (typeof reducedMotion.removeListener === 'function') {
+        reducedMotion.removeListener(onReducedMotionChange);
+      }
     };
   }, [
     normalizedItems,
@@ -294,6 +318,9 @@ const InfiniteSpiral = ({
       // 部分移动端 WebView 指针已释放时静默忽略
     }
     event.currentTarget.style.cursor = dragEnabled ? 'grab' : 'default';
+    window.setTimeout(() => {
+      dragMovedRef.current = false;
+    }, 0);
     wakeRef.current?.();
   };
 
@@ -324,6 +351,7 @@ const InfiniteSpiral = ({
       }}
       onMouseLeave={() => {
         hoveredRef.current = false;
+        wakeRef.current?.();
       }}
       onPointerDown={event => {
         if (!dragEnabled || event.button !== 0) return;

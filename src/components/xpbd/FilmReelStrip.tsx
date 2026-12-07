@@ -177,6 +177,11 @@ export function FilmReelStrip() {
     if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
     touchAxisRef.current = null;
+    if (dragMovedRef.current) {
+      window.setTimeout(() => {
+        dragMovedRef.current = false;
+      }, 0);
+    }
     if (clientX !== undefined) {
       const dx = clientX - startXRef.current;
       // 换算当前最近卡位
